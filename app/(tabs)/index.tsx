@@ -1,98 +1,184 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import { Stack } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { BackHandler, StatusBar, StyleSheet, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+import { Background } from '@/components/Background';
+import { GameHeader } from '@/components/GameHeader';
+import { HomeScreen } from '@/components/HomeScreen';
+import { Instructions } from '@/components/Instructions';
+import { MemoryGrid } from '@/components/MemoryGrid';
+import { AnalysisOverlay, CountdownOverlay, GameOverOverlay, LevelOverlay } from '@/components/Overlays';
 
-export default function HomeScreen() {
+import { useAudio } from '@/hooks/useAudio';
+import { useGameEngine } from '@/hooks/useGameEngine';
+import { usePersistence } from '@/hooks/usePersistence';
+
+type AppState = 'HOME' | 'PLAYING' | 'INSTRUCTIONS';
+
+export default function App() {
+  const [appState, setAppState] = useState<AppState>('HOME');
+
+  const {
+    level,
+    phase,
+    gridSize,
+    pattern,
+    selections,
+    lives,
+    score,
+    highScore,
+    countdown,
+    selectTile,
+    startLevel,
+    resetGame,
+    setHighScore,
+    setLevel,
+    setScore,
+    setLives,
+  } = useGameEngine();
+
+  const { isLoaded, loadData, saveData, clearData } = usePersistence();
+  const { isMuted, toggleMute, startMusic, stopMusic } = useAudio();
+
+  // Initial load
+  useEffect(() => {
+    const init = async () => {
+      const data = await loadData();
+      // Level persistence is tricky if we want to start fresh but keep high score
+      // For now, let's just use high score
+      setHighScore(data.highScore);
+      if (data.level > 1) {
+        setLevel(data.level);
+      }
+    };
+    init();
+  }, [loadData]);
+
+  // Handle music playing state
+  useEffect(() => {
+    if (appState === 'PLAYING') {
+      startMusic();
+    } else {
+      stopMusic();
+    }
+  }, [appState, startMusic, stopMusic]);
+
+  // Handle hardware back button on Android
+  useEffect(() => {
+    const onBackPress = () => {
+      if (appState !== 'HOME') {
+        setAppState('HOME');
+        return true;
+      }
+      return false;
+    };
+
+    const subscription = BackHandler.addEventListener('hardwareBackPress', onBackPress);
+    return () => {
+      try {
+        if (subscription && typeof subscription.remove === 'function') {
+          subscription.remove();
+        } else if ((BackHandler as any).removeEventListener) {
+          (BackHandler as any).removeEventListener('hardwareBackPress', onBackPress);
+        }
+      } catch (e) {
+        console.warn('BackHandler cleanup failed', e);
+      }
+    };
+  }, [appState]);
+
+  // Persist high score
+  useEffect(() => {
+    if (score > highScore) {
+      setHighScore(score);
+    }
+  }, [score, highScore]);
+
+  // Persist game data whenever they change
+  useEffect(() => {
+    if (isLoaded) {
+      saveData(level, highScore);
+    }
+  }, [level, highScore, isLoaded, saveData]);
+
+  const handlePlay = () => {
+    setAppState('PLAYING');
+    // Start current level instead of reset
+    startLevel();
+  };
+
+  const handleGameOver = () => {
+    setAppState('HOME');
+  };
+
+  const handleResetProgress = async () => {
+    await clearData();
+    setHighScore(0);
+    setLevel(1);
+    setScore(0);
+    setLives(3);
+  };
+
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+    <SafeAreaProvider>
+      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+        <StatusBar barStyle="light-content" />
+        <Stack.Screen options={{ headerShown: false }} />
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+        <Background />
+
+        {appState === 'HOME' && (
+          <HomeScreen
+            onPlay={handlePlay}
+            onHowToPlay={() => setAppState('INSTRUCTIONS')}
+            onResetProgress={handleResetProgress}
+          />
+        )}
+
+        {appState === 'INSTRUCTIONS' && (
+          <Instructions onBack={() => setAppState('HOME')} />
+        )}
+
+        {appState === 'PLAYING' && (
+          <>
+            <GameHeader
+              level={level}
+              score={score}
+              lives={lives}
+              isMuted={isMuted}
+              onToggleMute={toggleMute}
+            />
+
+            <View style={styles.gameArea}>
+              <MemoryGrid
+                gridSize={gridSize}
+                pattern={pattern}
+                selections={selections}
+                phase={phase}
+                onTilePress={selectTile}
+              />
+            </View>
+
+            {phase === 'MEMORIZING' && <CountdownOverlay countdown={countdown} />}
+            {phase === 'TRANSITIONING' && <LevelOverlay level={level} />}
+            {phase === 'ANALYZING' && <AnalysisOverlay level={level} countdown={countdown} />}
+            {phase === 'GAME_OVER' && <GameOverOverlay score={score} onReset={handleGameOver} />}
+          </>
+        )}
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
+  container: {
+    flex: 1,
+    backgroundColor: '#0F172A',
+  },
+  gameArea: {
+    flex: 1,
+    justifyContent: 'center',
     alignItems: 'center',
-    gap: 8,
-  },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
-  },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
   },
 });
